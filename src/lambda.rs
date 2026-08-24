@@ -68,7 +68,9 @@ async fn handle_webhook(
         }
     };
 
-    log::info!("Update received: {:?}", update.kind);
+    // Log the identifier only — the update body carries message text and user names
+    // that would otherwise sit in CloudWatch indefinitely.
+    log::info!("Update {:?} received", update.id);
 
     let mut dep_map = (*deps).as_ref().clone();
     dep_map.insert(update);

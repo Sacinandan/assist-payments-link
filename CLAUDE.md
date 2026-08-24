@@ -46,8 +46,11 @@ Two endpoints, both POST, base URL hardcoded as `const BASE_URL` in `isracard.rs
 ```
 /start → Welcome message + [💳 Создать ссылку на оплату] button
   → tap button
-  → "Введите название продукта (только английские буквы):"
-  → user types name (ASCII-only, validated with is_ascii_text(), max 100 chars)
+  → "Выберите название продукта или введите своё (только английские буквы):"
+     + template keyboard (14 presets) + [✏️ Свой вариант]
+  → EITHER tap a template  → name set instantly
+     OR    type free text  → validated (ASCII-only, is_ascii_text(), max 100 chars)
+     (typing works even while the keyboard is showing)
   → inline keyboard: [🇮🇱 ILS] [🇺🇸 USD] [🇪🇺 EUR]
   → user taps currency
   → "Введите сумму (целое число):"
@@ -55,6 +58,8 @@ Two endpoints, both POST, base URL hardcoded as `const BASE_URL` in `isracard.rs
   → summary with [✅ Подтвердить] [❌ Отмена]
   → Confirm → "⏳ Генерация ссылки..." → "✅ Ссылка на оплату готова" + link
   → Cancel  → "Отменено." → start keyboard shown again
+
+/start or /cancel at any point → dialogue reset + start keyboard
 ```
 
 ### Dialogue states
@@ -64,6 +69,16 @@ Start → ReceiveName → ReceiveCurrency { name } → ReceivePrice { name, curr
 ```
 
 After completion (confirm or cancel), `dialogue.reset()` is called and the start keyboard is shown again for the next payment.
+
+`ReceiveName` is served by **two branches at once** — a callback branch (template tapped / custom requested) and a message branch (free text typed). No separate "custom input" state is needed.
+
+### Product name templates
+
+`PRODUCT_TEMPLATES` and `TEMPLATE_ROW_SIZES` live in `models.rs`. Callback data is `tpl:<index>` into the array — never the raw name, since Telegram caps `callback_data` at 64 bytes.
+
+`PRODUCT_TEMPLATES` is stored **in keyboard order**, and `TEMPLATE_ROW_SIZES` slices it into rows (`&[4, 3, 2, 1, ...]` = 4 buttons, then 3, then 2, then one per row). Short names share a row; long ones get their own so Telegram doesn't truncate them. To add a template, append it at the right position and bump the matching row size — a `const` assertion fails the build if the sizes don't sum to the template count.
+
+Template strings must stay ASCII — they are sent to the Isracard API verbatim as `product_name`.
 
 ### Channel notifications
 
@@ -78,7 +93,7 @@ On successful payment link creation, a text-only notification is sent to `CHANNE
 TELOXIDE_TOKEN=<telegram bot token>
 ISRACARD_EMAIL=<login email>
 ISRACARD_PASSWORD=<login password>
-ALLOWED_USERS=<comma-separated telegram user IDs>
+ALLOWED_USERS=<comma-separated telegram user IDs — required, fails closed>
 CHANNEL_CHAT_ID=<channel chat ID for notifications>
 ```
 
@@ -128,6 +143,10 @@ $env:TELOXIDE_TOKEN="..."; $env:ISRACARD_EMAIL="..."; $env:ISRACARD_PASSWORD="..
 - All messages use HTML parse mode (not MarkdownV2) for consistency
 - User input is HTML-escaped via `escape_html()` before embedding in messages
 - Whitelist filter runs before dialogue entry — unauthorized users are silently ignored
+- Whitelist **fails closed**: `ALLOWED_USERS` is required, and an empty or malformed value aborts startup rather than authorizing everyone
+- `/start` and `/cancel` are handled ahead of the state branches so they work from any state
+- Unknown/stale `callback_data` is ignored, never propagated as an error — old inline keyboards stay tappable in Telegram history forever
+- `create_payment_link` is wrapped in a total time budget so the auth+retry chain can't outlive the Lambda timeout and trigger a duplicate-creating webhook retry
 - `LinkPreviewOptions` must be constructed with all 5 fields (no Default impl in teloxide 0.17)
 - `answer_callback_query` takes owned `q.id.clone()`, not `&q.id`
 - `reqwest` must stay at 0.12.x — teloxide-core 0.13 pins it; upgrading causes duplicate deps

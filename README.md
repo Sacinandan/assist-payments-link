@@ -36,7 +36,7 @@ src/
 | `TELOXIDE_TOKEN`    | Yes      | Telegram bot token from [@BotFather](https://t.me/BotFather) |
 | `ISRACARD_EMAIL`    | Yes      | Isracard 360 login email                                 |
 | `ISRACARD_PASSWORD` | Yes      | Isracard 360 login password                              |
-| `ALLOWED_USERS`     | No       | Comma-separated Telegram user IDs (empty = allow all)    |
+| `ALLOWED_USERS`     | Yes      | Comma-separated Telegram user IDs. Fails closed — startup aborts if unset, empty, or malformed |
 | `CHANNEL_CHAT_ID`   | Yes      | Telegram channel/group chat ID for payment notifications |
 
 ## Local Development

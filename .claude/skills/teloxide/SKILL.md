@@ -129,6 +129,30 @@ fn currency_keyboard() -> InlineKeyboardMarkup {
 }
 ```
 
+### One state, two branches (templates + free text)
+
+A state can be served by a message branch AND a callback branch simultaneously. Register `dptree::case![State::X]` in both handlers — no extra state or mode flag needed to accept "tap a preset OR type your own":
+
+```rust
+// message_handler
+.branch(dptree::case![State::ReceiveName].endpoint(receive_name))
+// callback_handler
+.branch(dptree::case![State::ReceiveName].endpoint(receive_name_callback))
+```
+
+Callback data must stay under **64 bytes** — reference presets by index, not by value:
+
+```rust
+InlineKeyboardButton::callback(PRODUCT_TEMPLATES[i], format!("tpl:{i}"))
+
+// decode
+let name = data.strip_prefix("tpl:")
+    .and_then(|i| i.parse::<usize>().ok())
+    .and_then(|i| PRODUCT_TEMPLATES.get(i));
+```
+
+`edit_message_text` without a `.reply_markup(...)` **removes** the inline keyboard — use it to collapse a picker once a choice is made.
+
 ### Callback query handling
 
 ```rust

@@ -7,6 +7,10 @@ use crate::models::*;
 
 const BASE_URL: &str = "https://www.isracard360.co.il";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// Caps the whole auth → sale → re-auth → retry chain. Without it the worst case is
+/// 4 × REQUEST_TIMEOUT = 40s, which outlives a 30s Lambda timeout and makes Telegram
+/// retry the webhook — creating a second payment link.
+const TOTAL_BUDGET: Duration = Duration::from_secs(25);
 
 pub struct IsracardClient {
     client: Client,
@@ -67,6 +71,20 @@ impl IsracardClient {
     }
 
     pub async fn create_payment_link(
+        &self,
+        name: String,
+        currency: Currency,
+        price: u32,
+    ) -> Result<String, String> {
+        tokio::time::timeout(
+            TOTAL_BUDGET,
+            self.create_payment_link_inner(name, currency, price),
+        )
+        .await
+        .map_err(|_| "Isracard API exceeded the total time budget".to_string())?
+    }
+
+    async fn create_payment_link_inner(
         &self,
         name: String,
         currency: Currency,

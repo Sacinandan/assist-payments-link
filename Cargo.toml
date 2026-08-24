@@ -1,11 +1,11 @@
 [package]
 name = "isracard-payment"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 
 [dependencies]
 teloxide = { version = "0.17", default-features = false, features = ["macros", "ctrlc_handler", "rustls", "throttle"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }  # pinned by teloxide-core 0.13
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

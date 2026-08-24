@@ -3,6 +3,44 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+/// Predefined product names offered as one-tap templates, in keyboard order.
+/// Sent to the Isracard API verbatim as `product_name`, so entries must stay ASCII.
+pub const PRODUCT_TEMPLATES: &[&str] = &[
+    "Hours",
+    "Light",
+    "Basic",
+    "Visa",
+    "Economy",
+    "Family",
+    "Services",
+    "Notification BL",
+    "Transaction sup",
+    "Driver's license",
+    "Passport renewal sup",
+    "Infant registration sup",
+    "Utility bill reg. sup",
+    "Cert. of no criminal record",
+    "Military service sup abroad",
+];
+
+/// Buttons per keyboard row, consumed in order from [`PRODUCT_TEMPLATES`].
+/// Short names share a row; long ones get their own so Telegram doesn't truncate them.
+pub const TEMPLATE_ROW_SIZES: &[usize] = &[4, 3, 2, 1, 1, 1, 1, 1, 1];
+
+// Every template must land on exactly one row — a mismatch is a compile error.
+const _: () = {
+    let mut total = 0;
+    let mut i = 0;
+    while i < TEMPLATE_ROW_SIZES.len() {
+        total += TEMPLATE_ROW_SIZES[i];
+        i += 1;
+    }
+    assert!(
+        total == PRODUCT_TEMPLATES.len(),
+        "TEMPLATE_ROW_SIZES must sum to PRODUCT_TEMPLATES.len()"
+    );
+};
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Currency {
     ILS,

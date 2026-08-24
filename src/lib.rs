@@ -10,11 +10,22 @@ use bot::BotConfig;
 use isracard::IsracardClient;
 
 pub fn load_config() -> BotConfig {
-    let allowed_users: Vec<u64> = std::env::var("ALLOWED_USERS")
-        .unwrap_or_default()
+    // Fail closed: this is the only access control in the system, so a missing or
+    // malformed value must abort startup rather than silently authorize everyone.
+    let raw = std::env::var("ALLOWED_USERS").expect("ALLOWED_USERS not set");
+    let allowed_users: Vec<u64> = raw
         .split(',')
-        .filter_map(|s| s.trim().parse().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            s.parse()
+                .unwrap_or_else(|_| panic!("ALLOWED_USERS contains an invalid user ID: {s:?}"))
+        })
         .collect();
+    assert!(
+        !allowed_users.is_empty(),
+        "ALLOWED_USERS must list at least one Telegram user ID"
+    );
 
     let channel_chat_id = ChatId(
         std::env::var("CHANNEL_CHAT_ID")
