@@ -403,6 +403,29 @@ async fn receive_price(
     Ok(())
 }
 
+/// Turns the "generating" message into the final result (HTML). The user may have deleted
+/// that message while waiting, so fall back to a new one rather than lose the link.
+async fn replace_progress(
+    bot: &Bot,
+    chat_id: ChatId,
+    progress_id: teloxide::types::MessageId,
+    text: String,
+) -> HandlerResult {
+    let edited = bot
+        .edit_message_text(chat_id, progress_id, text.clone())
+        .parse_mode(teloxide::types::ParseMode::Html)
+        .link_preview_options(no_preview())
+        .await;
+    if let Err(e) = edited {
+        log::warn!("Failed to edit the progress message, sending a new one: {e}");
+        bot.send_message(chat_id, text)
+            .parse_mode(teloxide::types::ParseMode::Html)
+            .link_preview_options(no_preview())
+            .await?;
+    }
+    Ok(())
+}
+
 async fn handle_confirm_callback(
     bot: Bot,
     dialogue: MyDialogue,
@@ -445,10 +468,7 @@ async fn handle_confirm_callback(
                          ━━━━━━━━━━━━━━━━━━━━\n\
                          🔗  <a href=\"{url}\">Открыть страницу оплаты</a>"
                     );
-                    bot.send_message(chat_id, dm_msg)
-                        .parse_mode(teloxide::types::ParseMode::Html)
-                        .link_preview_options(no_preview())
-                        .await?;
+                    replace_progress(&bot, chat_id, msg_id, dm_msg).await?;
 
                     let user = &q.from;
                     let author_name = match &user.last_name {
@@ -477,8 +497,8 @@ async fn handle_confirm_callback(
                 }
                 Err(e) => {
                     log::error!("Failed to create payment link: {e}");
-                    bot.send_message(chat_id, "❌ Не удалось создать ссылку. Попробуйте позже.")
-                        .await?;
+                    let text = "❌ Не удалось создать ссылку. Попробуйте позже.";
+                    replace_progress(&bot, chat_id, msg_id, text.to_string()).await?;
                 }
             }
         }

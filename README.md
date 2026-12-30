@@ -14,7 +14,7 @@ Telegram bot that generates Isracard payment links on demand. Built with Rust, t
 - Payment notifications to a Telegram channel with clickable author profile
 - English-only product name validation
 - Russian language UI
-- Isracard API integration with automatic token refresh on 401
+- Isracard login with emailed codes (read through the Gmail API), saved session and automatic token refresh
 
 ## Architecture
 
@@ -22,10 +22,13 @@ Telegram bot that generates Isracard payment links on demand. Built with Rust, t
 src/
 ├── lib.rs             # Library root (shared code)
 ├── bot.rs             # Telegram bot handlers, dialogue state machine, keyboards
-├── isracard.rs        # Isracard API client (auth + create payment link)
+├── isracard.rs        # Isracard API client (login, token refresh, create payment link)
+├── gmail.rs           # Reads login codes from the 2FA mailbox
+├── session.rs         # Saved session token: SSM on Lambda, local file for polling
 ├── models.rs          # Shared types: Currency enum, API request/response structs
 ├── lambda.rs          # AWS Lambda entry point (webhook handler)
 ├── polling.rs         # Local development entry point (long polling)
+├── check_login.rs     # Utility to test Gmail access and the Isracard login
 └── setup_webhook.rs   # One-shot utility to register webhook URL with Telegram
 ```
 
@@ -36,6 +39,7 @@ src/
 | `TELOXIDE_TOKEN`    | Yes      | Telegram bot token from [@BotFather](https://t.me/BotFather) |
 | `ISRACARD_EMAIL`    | Yes      | Isracard 360 login email                                 |
 | `ISRACARD_PASSWORD` | Yes      | Isracard 360 login password                              |
+| `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN` | Yes | Google OAuth access (`gmail.readonly`) to the mailbox that receives login codes |
 | `ALLOWED_USERS`     | Yes      | Comma-separated Telegram user IDs. Fails closed — startup aborts if unset, empty, or malformed |
 | `CHANNEL_CHAT_ID`   | Yes      | Telegram channel/group chat ID for payment notifications |
 
@@ -43,7 +47,7 @@ src/
 
 ### Prerequisites
 
-- [Rust 1.85+](https://rustup.rs/)
+- [Rust 1.96+](https://rustup.rs/)
 - A `.env` file in the project root (see [.env.example)](.env.example))
 
 ### Run with long polling
@@ -51,6 +55,18 @@ src/
 ```bash
 cargo run --bin polling
 ```
+
+### Check the Isracard login
+
+```bash
+# Reads recent code emails only, does not log in
+cargo run --bin check_login -- mail
+
+# Real login: Isracard sends one code. Prints response shapes and token lifetime, no secrets
+cargo run --bin check_login
+```
+
+Locally the session token is saved in `.isracard-session` (git-ignored). Treat it like a password.
 
 ## AWS Lambda Deployment
 
@@ -87,7 +103,7 @@ cargo run --bin polling
 cargo lambda build --release --bin lambda
 ```
 
-This cross-compiles to `x86_64-unknown-linux-gnu` using rustls (no OpenSSL needed) and produces a `bootstrap` binary (~7.5MB) in `target/lambda/lambda/`.
+This cross-compiles to `x86_64-unknown-linux-gnu` using rustls (no OpenSSL needed) and produces a `bootstrap` binary (~14.5MB) in `target/lambda/lambda/`.
 
 For ARM64 (Graviton — cheaper, faster cold starts):
 ```bash
@@ -101,13 +117,33 @@ cargo lambda deploy lambda \
   --env-var TELOXIDE_TOKEN=<your-bot-token> \
   --env-var ISRACARD_EMAIL=<email> \
   --env-var ISRACARD_PASSWORD=<password> \
+  --env-var GMAIL_CLIENT_ID=<client-id> \
+  --env-var GMAIL_CLIENT_SECRET=<client-secret> \
+  --env-var GMAIL_REFRESH_TOKEN=<refresh-token> \
   --env-var ALLOWED_USERS=<user-id-1,user-id-2> \
   --env-var CHANNEL_CHAT_ID=<channel-id> \
-  --timeout 30 \
+  --timeout 60 \
   --memory 128
 ```
 
 This creates the Lambda function and returns a **Function URL** (or you can configure one).
+
+#### Allow the Lambda to save its session
+
+The bot keeps the Isracard token in SSM Parameter Store as an encrypted `SecureString`, so new containers don't log in again. It creates the parameters itself. Add this inline policy to the Lambda's execution role (**Lambda → Configuration → Permissions → Role name**):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": ["ssm:GetParameter", "ssm:PutParameter", "ssm:DeleteParameter"],
+    "Resource": "arn:aws:ssm:<region>:<account-id>:parameter/isracard-payment/*"
+  }]
+}
+```
+
+Without this permission the bot cannot log in once a code is required.
 
 ### Step 3: Enable Function URL
 
@@ -182,7 +218,7 @@ cargo run --bin polling
 
 - **Cold starts**: Rust on Lambda has ~16ms cold starts with 128MB memory — effectively instant.
 - **Dialogue state**: Uses in-memory storage. In Lambda, each invocation may run in a different container, so multi-step dialogues rely on Lambda container reuse. For high traffic, consider DynamoDB-backed storage.
-- **Timeout**: Set Lambda timeout to at least 30 seconds — the Isracard API auth + sale call chain can take a few seconds.
+- **Timeout**: Set the Lambda timeout to 60 seconds. Most links need one request, but a full login waits for an emailed code (the bot stops at 55 seconds).
 - **Region**: Deploy to a region close to Telegram's servers (EU West is a good default).
 - **Secrets**: For production, use AWS Secrets Manager or SSM Parameter Store instead of Lambda env vars for sensitive values.
 - **TLS**: Uses `rustls` instead of `native-tls`/OpenSSL — enables cross-compilation from Windows to Linux without installing OpenSSL headers.

@@ -99,14 +99,57 @@ pub struct AuthRequest {
     pub password_open: String,
 }
 
+/// Every Isracard response wraps its data in `payload`. Any of them may also carry a
+/// replacement session token next to it.
 #[derive(Deserialize)]
-pub struct AuthResponse {
-    pub payload: AuthPayload,
+pub struct Envelope<T> {
+    pub payload: Option<T>,
+    pub token: Option<String>,
+}
+
+impl<T> Envelope<T> {
+    pub fn payload(self) -> Result<T, String> {
+        self.payload
+            .ok_or_else(|| "Isracard response has no payload".to_string())
+    }
+}
+
+/// `/auth` returns `loginStep` when a code is required, `token` otherwise.
+/// `/auth/login-code/verify` returns `token`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthPayload {
+    pub token: Option<String>,
+    pub login_step: Option<LoginStep>,
 }
 
 #[derive(Deserialize)]
-pub struct AuthPayload {
+pub struct LoginStep {
     pub token: String,
+}
+
+#[derive(Deserialize)]
+pub struct ContactsPayload {
+    pub contacts: Vec<Contact>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Contact {
+    /// Echoed back as received; its type is not documented.
+    pub contact_id: serde_json::Value,
+    pub channel: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendCodePayload {
+    #[serde(default = "default_code_length")]
+    pub code_length: usize,
+}
+
+fn default_code_length() -> usize {
+    6
 }
 
 // --- Sales ---
@@ -120,11 +163,6 @@ pub struct CreateSaleRequest {
     pub payment_type: String,
     pub price: u32,
     pub product_name: String,
-}
-
-#[derive(Deserialize)]
-pub struct CreateSaleResponse {
-    pub payload: SalePayload,
 }
 
 #[derive(Deserialize)]

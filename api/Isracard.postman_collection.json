@@ -7,14 +7,18 @@
   },
   "item": [
     {
-      "name": "auth",
+      "name": "1. auth",
       "event": [
         {
           "listen": "test",
           "script": {
             "exec": [
-              "var data = pm.response.json();\r",
-              "pm.environment.set(\"token\", data.payload.token);"
+              "var data = pm.response.json();",
+              "if (data.payload.loginStep) {",
+              "    pm.environment.set(\"loginStep\", data.payload.loginStep.token);",
+              "} else {",
+              "    pm.environment.set(\"token\", data.payload.token);",
+              "}"
             ],
             "type": "text/javascript",
             "packages": {},
@@ -49,7 +53,192 @@
       "response": []
     },
     {
-      "name": "payment link",
+      "name": "2. login code contacts",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "var data = pm.response.json();",
+              "var email = data.payload.contacts.find(c => c.channel !== \"sms\");",
+              "pm.environment.set(\"contactId\", email.contactId);"
+            ],
+            "type": "text/javascript",
+            "packages": {},
+            "requests": {}
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"loginStep\": \"{{loginStep}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{url}}/api/v2/auth/login-code/contacts",
+          "host": [
+            "{{url}}"
+          ],
+          "path": [
+            "api",
+            "v2",
+            "auth",
+            "login-code",
+            "contacts"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "3. login code send",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "// Now put the code from the email into the \"code\" variable."
+            ],
+            "type": "text/javascript",
+            "packages": {},
+            "requests": {}
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"loginStep\": \"{{loginStep}}\",\n  \"contactId\": \"{{contactId}}\",\n  \"language\": \"ENG\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{url}}/api/v2/auth/login-code/send",
+          "host": [
+            "{{url}}"
+          ],
+          "path": [
+            "api",
+            "v2",
+            "auth",
+            "login-code",
+            "send"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "4. login code verify",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "var data = pm.response.json();",
+              "pm.environment.set(\"token\", data.payload.token);"
+            ],
+            "type": "text/javascript",
+            "packages": {},
+            "requests": {}
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"loginStep\": \"{{loginStep}}\",\n  \"code\": \"{{code}}\",\n  \"language\": \"ENG\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{url}}/api/v2/auth/login-code/verify",
+          "host": [
+            "{{url}}"
+          ],
+          "path": [
+            "api",
+            "v2",
+            "auth",
+            "login-code",
+            "verify"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "5. refresh token",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "var data = pm.response.json();",
+              "var token = data.token || (data.payload && data.payload.token) || data.payload;",
+              "if (typeof token === \"string\") pm.environment.set(\"token\", token);"
+            ],
+            "type": "text/javascript",
+            "packages": {},
+            "requests": {}
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{token}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{url}}/api/v2/auth/refresh-token",
+          "host": [
+            "{{url}}"
+          ],
+          "path": [
+            "api",
+            "v2",
+            "auth",
+            "refresh-token"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "6. payment link",
       "event": [
         {
           "listen": "test",

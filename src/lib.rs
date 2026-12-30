@@ -1,13 +1,20 @@
 pub mod bot;
+pub mod gmail;
 pub mod isracard;
 pub mod models;
+pub mod session;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use teloxide::types::ChatId;
 
 use bot::BotConfig;
+use gmail::GmailClient;
 use isracard::IsracardClient;
+use session::SessionStore;
+
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub fn load_config() -> BotConfig {
     // Fail closed: this is the only access control in the system, so a missing or
@@ -41,9 +48,29 @@ pub fn load_config() -> BotConfig {
     }
 }
 
-pub fn load_isracard_client() -> Arc<IsracardClient> {
+fn required(name: &str) -> String {
+    match std::env::var(name) {
+        Ok(v) if !v.trim().is_empty() => v,
+        _ => panic!("{name} not set"),
+    }
+}
+
+pub fn load_isracard_client(store: SessionStore) -> Arc<IsracardClient> {
+    let http = reqwest::Client::builder()
+        .timeout(REQUEST_TIMEOUT)
+        .build()
+        .expect("Failed to create HTTP client");
+    let gmail = GmailClient::new(
+        http.clone(),
+        required("GMAIL_CLIENT_ID"),
+        required("GMAIL_CLIENT_SECRET"),
+        required("GMAIL_REFRESH_TOKEN"),
+    );
     Arc::new(IsracardClient::new(
-        std::env::var("ISRACARD_EMAIL").expect("ISRACARD_EMAIL not set"),
-        std::env::var("ISRACARD_PASSWORD").expect("ISRACARD_PASSWORD not set"),
+        http,
+        required("ISRACARD_EMAIL"),
+        required("ISRACARD_PASSWORD"),
+        gmail,
+        store,
     ))
 }

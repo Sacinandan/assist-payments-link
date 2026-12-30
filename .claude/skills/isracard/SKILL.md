@@ -16,18 +16,34 @@ Hardcoded as `const BASE_URL: &str = "https://www.isracard360.co.il"` in `src/is
 }
 ```
 
-Response:
+Response when a code is required:
 ```json
-{ "payload": { "token": "jwt-token-string" } }
+{ "payload": { "loginStep": { "token": "...", "expiresIn": 600 } } }
 ```
+Without a code, `payload.token` is returned directly.
 
-Use the token as `Authorization: Bearer <token>` on all subsequent requests.
+### Login code (2FA)
+
+Taken from the website's public script. All POST, no Bearer token:
+
+| Path | Body | Returns in `payload` |
+|---|---|---|
+| `/api/v2/auth/login-code/contacts` | `{ loginStep }` | `contacts: [{ contactId, channel, masked }]` — `channel` is `"sms"` or email |
+| `/api/v2/auth/login-code/send` | `{ loginStep, contactId, language: "ENG" }` | `sentTo, channel, codeLength, retryAfter` |
+| `/api/v2/auth/login-code/verify` | `{ loginStep, code, language: "ENG" }` | `user, token` |
+
+`loginStep` is the token string. Error bodies carry `reason`: `step_gone`, `code_wrong` (+ `triesLeft`), `code_expired`, `code_too_many`, `resend_too_soon` / `rate_limited` (+ `retryAfter`), `not_allowed`, `send_failed`, ...
+
+The code is read from Gmail by `src/gmail.rs`.
 
 ### Token lifecycle
-- Authenticate lazily on first API call, cache token in `RwLock<Option<String>>`
-- On 401 from any endpoint, re-authenticate and retry once
-- Credentials come from env vars (`ISRACARD_EMAIL`, `ISRACARD_PASSWORD`)
-- HTTP client created with `Client::builder().timeout(Duration::from_secs(10))`
+
+Use the token as `Authorization: Bearer <token>`. It is a JWT valid for 12 hours (`exp - iat` = 43200). Lookup order in `IsracardClient::token`:
+1. Memory, then `SessionStore` (SSM on Lambda, `.isracard-session` locally), if it has over 5 minutes left
+2. `POST /api/v2/auth/refresh-token` with `{ "token": "<current>" }`
+3. Full login with an emailed code
+
+HTTP **419** = expired, refresh it. HTTP **401** = session gone, log in again. Either way the sale is retried once. Any response may carry a top-level `token` that replaces the current one.
 
 ## Create Payment Link
 
@@ -63,33 +79,13 @@ Response:
 ### Result
 Return `payload.sale_url` to the user — this is the payment link.
 
-## Rust implementation (`src/isracard.rs`)
+**Price units differ:** the request takes whole units (`100` = 100 ILS), the response returns value × 100 (`10000`). Show the price from the request; `SalePayload` deliberately has no price field.
 
-```rust
-pub struct IsracardClient {
-    client: reqwest::Client,    // with 10s timeout
-    email: String,
-    password: String,
-    token: RwLock<Option<String>>,
-}
+## Rust implementation
 
-impl IsracardClient {
-    pub fn new(email: String, password: String) -> Self;
-    async fn authenticate(&self) -> Result<String, String>;
-    async fn get_token(&self) -> Result<String, String>;  // lazy: auth only if no cached token
-    pub async fn create_payment_link(&self, name: String, currency: Currency, price: u32) -> Result<String, String>;
-}
-```
-
-### 401 retry pattern
-```rust
-let resp = self.client.post(url).bearer_auth(&token).json(&body).send().await?;
-if resp.status().as_u16() == 401 {
-    let new_token = self.authenticate().await?;
-    let retry = self.client.post(url).bearer_auth(&new_token).json(&body).send().await?;
-    // parse retry response
-}
-```
+- `src/isracard.rs` — `IsracardClient`: `token()`, `refresh()`, `login_once()` (lock), `login()`, `create_payment_link()`
+- `src/gmail.rs` — `GmailClient`: cached Google access token, `wait_for_code()`, `extract_code()`
+- `src/session.rs` — `SessionStore::{File, Ssm}`, `seconds_left()` for JWT expiry
 
 ## Rust types (`src/models.rs`)
 
@@ -110,7 +106,8 @@ pub struct AuthRequest { captcha: Option<String>, email: String, #[serde(rename 
 #[derive(Serialize)]
 pub struct CreateSaleRequest { currency: String, installments: u32, payment_method: String, #[serde(rename = "paymentType")] payment_type: String, price: u32, product_name: String }
 
-// Responses: AuthResponse { payload: AuthPayload { token } }, CreateSaleResponse { payload: SalePayload { sale_url } }
+// Responses: Envelope<T> { payload: Option<T>, token: Option<String> } with
+// AuthPayload, ContactsPayload, SendCodePayload, SalePayload
 ```
 
 ### Serde rename gotchas
@@ -119,6 +116,6 @@ pub struct CreateSaleRequest { currency: String, installments: u32, payment_meth
 
 ## Error handling
 - Network errors → log, tell user "API unavailable, try again later"
-- 401 → re-auth and retry once, if still fails report to user
-- 4xx/5xx → log response body, tell user "Failed to create link"
+- 419/401 → refresh or log in, retry once, if still fails report to user
+- 4xx/5xx → log status and `reason`, tell user "Failed to create link"
 - Never expose raw API errors or tokens to the Telegram chat

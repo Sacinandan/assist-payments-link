@@ -7,6 +7,7 @@ use teloxide::dispatching::UpdateHandler;
 use teloxide::prelude::*;
 
 use isracard_payment::bot::{self, State};
+use isracard_payment::session::SessionStore;
 use isracard_payment::{load_config, load_isracard_client};
 
 type BotError = Box<dyn std::error::Error + Send + Sync + 'static>;
@@ -24,7 +25,7 @@ async fn main() -> Result<(), lambda_http::Error> {
     let mut deps = DependencyMap::new();
     deps.insert(bot);
     deps.insert(InMemStorage::<State>::new());
-    deps.insert(load_isracard_client());
+    deps.insert(load_isracard_client(SessionStore::ssm().await));
     deps.insert(load_config());
     deps.insert(me);
 
