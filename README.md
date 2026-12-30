@@ -2,7 +2,7 @@
 
 Telegram bot that generates Isracard payment links on demand. Built with Rust, teloxide, and deployable to AWS Lambda with Telegram webhooks.
 
-![version](https://img.shields.io/badge/version-0.1.0-green.svg)
+![version](https://img.shields.io/badge/version-1.0.0-green.svg)
 
 <img src="https://avatars.githubusercontent.com/u/5430905?s=64&v=4" alt="rust" width="64" height="64">
 
