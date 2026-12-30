@@ -2,7 +2,7 @@
 
 Telegram bot that generates Isracard payment links on demand. Built with Rust, teloxide, and deployable to AWS Lambda with Telegram webhooks.
 
-![version](https://img.shields.io/badge/version-0.1.0-green.svg)
+![version](https://img.shields.io/badge/version-1.0.0-green.svg)
 
 <img src="https://avatars.githubusercontent.com/u/5430905?s=64&v=4" alt="rust" width="64" height="64">
 
@@ -99,16 +99,21 @@ Locally the session token is saved in `.isracard-session` (git-ignored). Treat i
 
 ### Step 1: Build for Lambda
 
+arm64 (AWS Graviton) is recommended: compute costs 20% less than x86_64, and the bot needs no code changes.
+
 ```bash
+# arm64 (recommended)
+cargo lambda build --release --bin lambda --arm64
+
+# x86_64
 cargo lambda build --release --bin lambda
 ```
 
-This cross-compiles to `x86_64-unknown-linux-gnu` using rustls (no OpenSSL needed) and produces a `bootstrap` binary (~14.5MB) in `target/lambda/lambda/`.
+This cross-compiles for Linux using rustls (no OpenSSL needed) and produces a `bootstrap` binary in `target/lambda/lambda/` (~13MB for arm64, ~14.5MB for x86_64).
 
-For ARM64 (Graviton — cheaper, faster cold starts):
-```bash
-cargo lambda build --release --bin lambda --arm64
-```
+Both architectures use the same output path, so each build replaces the previous one. The function's architecture must match the build, or the bot won't start.
+
+Add `--output-format zip` to get `bootstrap.zip` for a manual upload. Don't zip the file with Windows tools, which can lose its executable permission.
 
 ### Step 2: Deploy to AWS Lambda
 
@@ -125,6 +130,8 @@ cargo lambda deploy lambda \
   --timeout 60 \
   --memory 128
 ```
+
+The architecture should match the build from Step 1. Check it under **Code → Runtime settings**.
 
 This creates the Lambda function and returns a **Function URL** (or you can configure one).
 
@@ -193,14 +200,45 @@ Open [Telegram Bot](https://t.me/assist_payments_link_bot), send `/start` to you
 
 ## Updating
 
-After code changes:
+After code changes, build for the architecture the function already uses:
 
 ```bash
-cargo lambda build --release --bin lambda
+# Drop --arm64 if the function runs on x86_64
+cargo lambda build --release --bin lambda --arm64
 cargo lambda deploy lambda
 ```
 
 Environment variables persist across deployments unless you pass `--env-var` again.
+
+### Switching an Existing Function to arm64
+
+Before the first deployment of a version with emailed login codes, make sure the function has the `GMAIL_*` variables, a 60-second timeout and the [SSM policy](#allow-the-lambda-to-save-its-session).
+
+1. Build the zip:
+   ```bash
+   cargo lambda build --release --bin lambda --arm64 --output-format zip
+   ```
+2. Upload it and change the architecture in one step (add `--region <region>` if needed):
+   ```bash
+   aws lambda update-function-code --function-name lambda --architectures arm64 --zip-file fileb://target/lambda/lambda/bootstrap.zip
+   ```
+3. Check that **Code → Runtime settings** shows **arm64**, then create a payment link in the bot. This creates a real link.
+
+The Function URL stays the same, so the webhook doesn't need to be registered again.
+
+To go back, build without `--arm64` and upload with `--architectures x86_64`.
+
+### Troubleshooting
+
+Check **Monitor → View CloudWatch logs**. Set `RUST_LOG=info` on the function for more detail.
+
+| Log message | Fix |
+|---|---|
+| `exec format error` | The build and the function's architecture don't match. Rebuild and upload again |
+| `GMAIL_... not set` | Add the missing environment variable |
+| `SSM: failed to ... AccessDeniedException` | Check the region and account ID in the SSM policy |
+| `Google refused the refresh token` | The Gmail refresh token expired or was revoked. Create a new one |
+| `Task timed out` | Set the timeout to 60 seconds |
 
 ## Switching Back to Polling
 

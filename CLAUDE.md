@@ -127,7 +127,7 @@ cargo run --bin check_login -- mail
 cargo run --bin check_login
 
 # Build for AWS Lambda (requires cargo-lambda + zig in PATH)
-cargo lambda build --release --bin lambda
+cargo lambda build --release --bin lambda --arm64   # drop --arm64 for x86_64; must match the function
 
 # Deploy to AWS Lambda
 cargo lambda deploy lambda --env-var TELOXIDE_TOKEN=... ...
